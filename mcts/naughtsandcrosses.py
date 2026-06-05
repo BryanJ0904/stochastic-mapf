@@ -72,7 +72,9 @@ class Action():
 
 
 initialState = NaughtsAndCrossesState()
+# actions = initialState.getPossibleActions()
+# print(actions)
+
 mcts = mcts(timeLimit=1000)
 action = mcts.search(initialState=initialState)
-
 print(action)

@@ -92,7 +92,7 @@ def make_env(
                                         "../envs/base_env/config/{}.yaml".format(environment_name))
     if not os.path.exists(env_config_file_path):
         env_config_file_path = os.path.join(os.path.dirname(__file__),
-                                            "../../examples/config/env_config/{}.yaml".format(environment_name))
+                                            "../../mapf/config/env_config/{}.yaml".format(environment_name))
 
     with open(env_config_file_path, "r") as f:
         env_config_dict = yaml.load(f, Loader=yaml.FullLoader)
@@ -255,7 +255,7 @@ class _Algo:
             rel_path = "algos/hyperparams/finetuned/{}/{}.yaml".format(hyperparam_source, self.name)
 
         if not os.path.exists(os.path.join(os.path.dirname(__file__), rel_path)):
-            rel_path = "../../examples/config/algo_config/{}.yaml".format(self.name)
+            rel_path = "../../mapf/config/algo_config/{}.yaml".format(self.name)
 
         with open(os.path.join(os.path.dirname(__file__), rel_path), "r") as f:
             algo_config_dict = yaml.load(f, Loader=yaml.FullLoader)

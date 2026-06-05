@@ -2,6 +2,7 @@ import json
 from ray.rllib.env.multi_agent_env import MultiAgentEnv
 from ray.rllib.models import ModelCatalog
 from marllib.marl.algos.core.CC.mappo import MAPPOTrainer
+from cost_tracer import CostTracer
 from gym.spaces import Dict as GymDict, Box, Discrete
 from stt_mapf.grid import Grid as MAPF
 from marllib import marl
@@ -22,7 +23,6 @@ policy_mapping_dict = {
 }
 
 class RLlibMAPF(MultiAgentEnv):
-
     def __init__(self, env_config):
         # pass YAML filename directly
         # scenario = r"C:\Users\Lenovo\Documents\PyCharm\mapf\stt_mapf\original.yaml"
@@ -30,6 +30,7 @@ class RLlibMAPF(MultiAgentEnv):
 
         # ---- BASE ENV ----
         self.env = MAPF(scenario)
+        self.grid_size = self.env.grid_size
 
         self.static_obstacles = {
             (int(o[0]), int(o[1])) for o in self.env.static_obstacles
@@ -44,6 +45,8 @@ class RLlibMAPF(MultiAgentEnv):
 
         self.num_agents = len(self.start_coordinates)
         self.agents = [f"agent_{i}" for i in range(self.num_agents)]
+        self.remaining_delay = [0.0 for _ in range(self.num_agents)]
+        self.target_positions = list(self.agent_positions)
         self.reached_goal = [False for _ in range(self.num_agents)]
         self.agent_positions_after_action = [
             [list(coord)] for coord in self.start_coordinates
@@ -53,29 +56,36 @@ class RLlibMAPF(MultiAgentEnv):
         self.action_space = Discrete(5)
 
         # ---- COST TRACER ----
+        self.ct = CostTracer(self.env)
         self.costmap = {}
         for i, goal in enumerate(self.agent_goals):
-            dist_map = self._bfs_cost_to_goal(goal)
-            self.costmap[i] = self._normalize_invert_costmap(dist_map)
+            dist_map = self.ct.bfs_cost_to_goal(goal)
+            self.costmap[i] = self.ct.normalize_invert_costmap(dist_map)
 
-        # (x, y, gx, gy, delay, tx, ty)
+        # (x, y, gx, gy, delay, tx, ty) + observable agents + valid masks
+        self.max_observable_agents = 3
+        obs_dim = 7 + (self.max_observable_agents * 5) + self.max_observable_agents
+
+        low_vals = (
+            [0.0] * 7 +
+            [-1.0] * (self.max_observable_agents * 5) +
+            [0.0] * 8
+        )
+        high_vals = [self.env.maxx, self.env.maxy, self.env.maxx, self.env.maxy, 10.0, 
+                     self.env.maxx, self.env.maxy]
+        for _ in range(self.max_observable_agents):
+            high_vals.extend([1.0, 1.0, 1.0, 1.0, 10.0])
+        high_vals.extend([1.0] * 8)
+        
         self.observation_space = GymDict({
             "obs": Box(
-                low=np.array([0, 0, 0, 0, 0, 0, 0], dtype=np.float32),
-                high=np.array([
-                    self.env.maxx,
-                    self.env.maxy,
-                    self.env.maxx,
-                    self.env.maxy,
-                    10.0,   # delay cap
-                    self.env.maxx,
-                    self.env.maxy
-                ], dtype=np.float32),
+                low=np.array(low_vals, dtype=np.float32),
+                high=np.array(high_vals, dtype=np.float32),
                 dtype=np.float32
             )
         })
 
-        self.max_action = 10
+        self.max_action = 100
         self.action_count = [0 for _ in range(self.num_agents)]
 
     # --------------------------------------------------
@@ -168,13 +178,40 @@ class RLlibMAPF(MultiAgentEnv):
         for i in ready:
             next_positions[i] = self.target_positions[i]
 
+        # ---- BOUNDARY CHECK ----
+        out_of_bounds = self._detect_out_of_bounds(next_positions)
+
+        # ---- RESOLVE OUT OF BOUNDS ----
+        for i in out_of_bounds:
+            next_positions[i] = self.agent_positions[i]
+
         # ---- CONFLICT CHECK ----
         conflicts = self._detect_conflicts(self.agent_positions, next_positions)
 
         # ---- RESOLVE CONFLICTS ----
+        # Force ready agents in conflict to wait (stay in current position)
+        forced_to_wait = set()
         for (i, j) in conflicts:
-            next_positions[i] = self.agent_positions[i]
-            next_positions[j] = self.agent_positions[j]
+            # Check which agent(s) are in the ready list
+            i_ready = i in ready
+            j_ready = j in ready
+            
+            if i_ready and j_ready:
+                # Both ready: force one to wait (priority to smaller ID)
+                if i < j:
+                    next_positions[j] = self.agent_positions[j]
+                    forced_to_wait.add(j)
+                else:
+                    next_positions[i] = self.agent_positions[i]
+                    forced_to_wait.add(i)
+            elif i_ready:
+                # Only i is ready: force i to wait
+                next_positions[i] = self.agent_positions[i]
+                forced_to_wait.add(i)
+            elif j_ready:
+                # Only j is ready: force j to wait
+                next_positions[j] = self.agent_positions[j]
+                forced_to_wait.add(j)
 
         # ---- UPDATE STATE ----
         self.agent_positions = next_positions
@@ -183,6 +220,8 @@ class RLlibMAPF(MultiAgentEnv):
         rewards = {}
         for i, agent in enumerate(self.agents):
             if any(i in c for c in conflicts):
+                rewards[agent] = -10.0
+            elif i in out_of_bounds:
                 rewards[agent] = -5.0
             elif next_positions[i] == self.agent_goals[i] and prev_positions[i] != self.agent_goals[i] and not self.reached_goal[i]:
                 rewards[agent] = 10.0
@@ -190,7 +229,7 @@ class RLlibMAPF(MultiAgentEnv):
             elif next_positions[i] == self.agent_goals[i] and prev_positions[i] == self.agent_goals[i]:
                 rewards[agent] = 0.0
             elif next_positions[i] != prev_positions[i]: # cost tracer
-                local_costmap_obs = self._get_local_costmap_obs(
+                local_costmap_obs = self.ct.get_local_costmap_obs(
                     self.costmap[i],
                     pos=prev_positions[i],
                     target=next_positions[i]
@@ -282,17 +321,17 @@ class RLlibMAPF(MultiAgentEnv):
         obs = self._build_obs()
 
         # ---- LOG ----
-        with open("debug.log", "a") as f:
-            f.write(f"action: {self.action_count}\n")
-            f.write(f"remaining_delay: {self.remaining_delay}\n")
-            f.write(f"OBS: {obs}\n")
-            f.write(f"REWARDS: {rewards}\n")
-            f.write(f"POSITIONS: {next_positions}")
-            f.write(f"GOALS: {self.agent_goals}")
-            f.write(f"ACTIONS: {action_dict}")
-            f.write(f"CONFLICTS: {conflicts}")
-            f.write(f"DONES: {dones}\n")
-            f.write("=" * 40 + "\n")
+        # with open("debug.log", "a") as f:
+        #     f.write(f"action: {self.action_count}\n")
+        #     f.write(f"remaining_delay: {self.remaining_delay}\n")
+        #     f.write(f"OBS: {obs}\n")
+        #     f.write(f"REWARDS: {rewards}\n")
+        #     f.write(f"POSITIONS: {next_positions}")
+        #     f.write(f"GOALS: {self.agent_goals}")
+        #     f.write(f"ACTIONS: {action_dict}")
+        #     f.write(f"CONFLICTS: {conflicts}")
+        #     f.write(f"DONES: {dones}\n")
+        #     f.write("=" * 40 + "\n")
 
         return obs, rewards, dones, {}
 
@@ -310,159 +349,101 @@ class RLlibMAPF(MultiAgentEnv):
             target = self.target_positions[i]
             delay = max(self.remaining_delay[i], 0.0)
 
-            obs[agent] = {
-                "obs": np.array([
-                    pos[0], pos[1],
-                    goal[0], goal[1],
-                    delay,
-                    target[0], target[1]
-                ], dtype=np.float32)
-            }
+            # Base observation (self state)
+            base_obs = [
+                pos[0], pos[1],
+                goal[0], goal[1],
+                delay,
+                target[0], target[1]
+            ]
+            
+            # Get observable neighbors
+            neighbors = self._get_observable_neighbors(i)
+            neighbor_obs = []
+            
+            # Pad to fixed size
+            for slot in range(self.max_observable_agents):
+                if slot < len(neighbors):
+                    neighbor_id = neighbors[slot]
+                    neighbor_obs.extend([
+                        self.agent_positions[neighbor_id][0] - pos[0],
+                        self.agent_positions[neighbor_id][1] - pos[1],
+                        self.target_positions[neighbor_id][0] - self.agent_positions[neighbor_id][0],
+                        self.target_positions[neighbor_id][1] - self.agent_positions[neighbor_id][1],
+                        max(self.remaining_delay[neighbor_id], 0.0)
+                    ])
+                else:
+                    neighbor_obs.extend([0.0, 0.0, 0.0, 0.0, 0.0])
+            
+            # Calculate invalid masks for 8 neighboring cells
+            # Order: (-1,0), (1,0), (0,-1), (0,1), (-1,-1), (-1,1), (1,-1), (1,1)
+            direction_offsets = [
+                (-1, 0), (1, 0), (0, -1), (0, 1),
+                (-1, -1), (-1, 1), (1, -1), (1, 1)
+            ]
+            
+            invalid_masks = []
+            for dx, dy in direction_offsets:
+                nx, ny = pos[0] + dx, pos[1] + dy
+                
+                # Check if out of bounds
+                if nx < self.env.minx or nx > self.env.maxx or ny < self.env.miny or ny > self.env.maxy:
+                    invalid_masks.append(1.0)
+                # Check if static obstacle
+                elif (nx, ny) in self.static_obstacles:
+                    invalid_masks.append(1.0)
+                else:
+                    invalid_masks.append(0.0)
+            
+            full_obs = base_obs + neighbor_obs + invalid_masks
+            obs[agent] = {"obs": np.array(full_obs, dtype=np.float32)}
 
         return obs
+    
+    # --------------------------------------------------
+    # OBSERVABLE NEIGHBORS
+    # --------------------------------------------------
+    def _get_observable_neighbors(self, agent_id):
+        """
+        Get neighboring agent IDs within 1 grid cell (8-connectivity including diagonals).
+        
+        Returns:
+            list: Agent IDs of observable neighbors
+        """
+        observable = []
+        current_pos = self.agent_positions[agent_id]
+        
+        # 8 neighboring cells (including diagonals)
+        neighbors = [
+            (-self.grid_size, -self.grid_size),
+            (-self.grid_size, 0),
+            (-self.grid_size, self.grid_size),
+            (0, -self.grid_size),
+            (0, self.grid_size),
+            (self.grid_size, -self.grid_size),
+            (self.grid_size, 0),
+            (self.grid_size, self.grid_size),
+        ]
+        
+        # Check each other agent's position
+        for other_id in range(self.num_agents):
+            if other_id == agent_id:
+                continue
+            
+            other_pos = self.agent_positions[other_id]
+            
+            # Check if this agent is in a neighboring cell
+            for dx, dy in neighbors:
+                neighbor_pos = (current_pos[0] + dx, current_pos[1] + dy)
+                if other_pos == neighbor_pos:
+                    observable.append(other_id)
+                    break
+        
+        return observable
 
     # --------------------------------------------------
     # HELPERS
     # --------------------------------------------------
-    def _bfs_cost_to_goal(self, goal):
-        """
-        BFS shortest-path distance map using:
-            self.env.minx
-            self.env.maxx
-            self.env.miny
-            self.env.maxy
-
-        Assumes:
-            self.static_obstacles = set of (x, y)
-
-        Returns:
-            dict[(x, y)] = shortest distance to goal
-        """
-
-        # distance dictionary
-        dist = {}
-
-        # initialize all cells as inf
-        for x in range(self.env.minx, self.env.maxx + 1):
-            for y in range(self.env.miny, self.env.maxy + 1):
-                dist[(x, y)] = np.inf
-
-        gx, gy = goal
-
-        # goal invalid
-        if (gx, gy) in self.static_obstacles:
-            return dist
-
-        q = deque()
-        q.append((gx, gy))
-
-        dist[(gx, gy)] = 0
-
-        directions = [
-            (-1, 0),  # up
-            (1, 0),   # down
-            (0, -1),  # left
-            (0, 1)    # right
-        ]
-
-        while q:
-            x, y = q.popleft()
-
-            current_dist = dist[(x, y)]
-
-            for dx, dy in directions:
-                nx = x + dx
-                ny = y + dy
-
-                # boundary check
-                if nx < self.env.minx or nx > self.env.maxx:
-                    continue
-
-                if ny < self.env.miny or ny > self.env.maxy:
-                    continue
-
-                # obstacle check
-                if (nx, ny) in self.static_obstacles:
-                    continue
-
-                # already visited
-                if dist[(nx, ny)] != np.inf:
-                    continue
-
-                dist[(nx, ny)] = current_dist + 1
-
-                q.append((nx, ny))
-
-        return dist
-
-    def _normalize_invert_costmap(self, dist_map):
-        """
-        Converts BFS distances into:
-            1 = closest to goal
-            0 = far
-           -1 = obstacle/unreachable
-        """
-
-        valid_distances = [
-            d for d in dist_map.values()
-            if np.isfinite(d)
-        ]
-
-        if len(valid_distances) == 0:
-            return {}
-
-        max_dist = max(valid_distances)
-
-        result = {}
-
-        for pos, d in dist_map.items():
-
-            if not np.isfinite(d):
-                result[pos] = -1.0
-
-            else:
-                normalized = d / max_dist
-                inverted = 1.0 - normalized
-
-                result[pos] = inverted
-
-        return result
-
-    def _get_local_costmap_obs(self, costmap, pos, target):
-        """
-        Returns:
-            np.array([
-                current_position_cost,
-                target_position_cost
-            ], dtype=np.float32)
-
-        pos:
-            current agent position (x, y)
-
-        target:
-            target position after movement (x, y)
-        """
-
-        ax, ay = pos
-        tx, ty = target
-
-        # current position cost
-        current_cost = costmap.get((ax, ay), -1.0)
-
-        # target position cost
-        if (
-                tx < self.env.minx or tx > self.env.maxx or
-                ty < self.env.miny or ty > self.env.maxy
-        ):
-            target_cost = -1.0
-
-        else:
-            target_cost = costmap.get((tx, ty), -1.0)
-
-        return np.array(
-            [current_cost, target_cost],
-            dtype=np.float32
-        )
     def _action_to_delta(self, action):
         return {
             0: (0, 0),
@@ -507,6 +488,25 @@ class RLlibMAPF(MultiAgentEnv):
                     conflicts.append((i, j))
 
         return conflicts
+
+    def _detect_out_of_bounds(self, new_pos):
+        """
+        Check if any agent position is out of bounds.
+        
+        Returns:
+            list: Indices of agents that moved out of bounds
+        """
+        out_of_bounds_agents = []
+        
+        for i in range(len(new_pos)):
+            x, y = new_pos[i]
+            
+            # Check if out of bounds
+            if x < self.env.minx or x > self.env.maxx or y < self.env.miny or y > self.env.maxy:
+                out_of_bounds_agents.append(i)
+        
+        return out_of_bounds_agents
+    
     def get_env_info(self):
         return {
             "space_obs": self.observation_space,
@@ -619,15 +619,17 @@ if __name__ == '__main__':
     #   model,
     #   checkpoint_freq=100,
     #   checkpoint_end=True,
+    #   num_workers=5,
     #   share_policy="all"
     # )
 
+    # start evaluating
     paths = Evaluate.render_paths(
         env,
         model,
         restore_path={
-            "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\examples\exp_results\mappo_mlp_custom\MAPPOTrainer_mapf_custom_ae4d1_00000_0_2026-05-08_16-17-05\params.json",
-            "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\examples\exp_results\mappo_mlp_custom\MAPPOTrainer_mapf_custom_ae4d1_00000_0_2026-05-08_16-17-05\checkpoint_000100\checkpoint-100"
+            "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_custom\MAPPOTrainer_mapf_custom_c23cc_00000_0_2026-06-04_17-04-22\params.json",
+            "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_custom\MAPPOTrainer_mapf_custom_c23cc_00000_0_2026-06-04_17-04-22\checkpoint_000500\checkpoint-500"
         },
         local_mode=True,
         num_workers=0

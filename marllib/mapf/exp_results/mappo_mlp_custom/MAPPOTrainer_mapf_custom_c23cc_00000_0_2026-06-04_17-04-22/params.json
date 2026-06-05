@@ -1,0 +1,165 @@
+{
+  "batch_mode": "truncate_episodes",
+  "clip_param": 0.2,
+  "entropy_coeff": 0.01,
+  "env": "mapf_custom",
+  "evaluation_interval": 50,
+  "framework": "torch",
+  "kl_coeff": 0.2,
+  "lambda": 0.95,
+  "lr": 0.0003,
+  "model": {
+    "custom_model": "Centralized_Critic_Model",
+    "custom_model_config": {
+      "agent_name_ls": [
+        "agent_0",
+        "agent_1",
+        "agent_2"
+      ],
+      "algo_args": {
+        "batch_episode": 128,
+        "batch_mode": "truncate_episodes",
+        "clip_param": 0.2,
+        "entropy_coeff": 0.01,
+        "kl_coeff": 0.2,
+        "lambda": 0.95,
+        "lr": 0.0003,
+        "num_sgd_iter": 10,
+        "use_gae": true,
+        "vf_clip_param": 10.0,
+        "vf_loss_coeff": 1.0
+      },
+      "algorithm": "mappo",
+      "checkpoint_end": true,
+      "checkpoint_freq": 100,
+      "env": "mapf",
+      "env_args": {
+        "goal_coordinates": [
+          [
+            5,
+            6
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            4,
+            6
+          ]
+        ],
+        "grid_size": 1,
+        "lambda_v": 3.0,
+        "map_name": "custom",
+        "n_v": 1.0,
+        "robot_radius": 1,
+        "start_coordinates": [
+          [
+            5,
+            3
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "static_obstacles": [
+          [
+            0,
+            0
+          ],
+          [
+            7,
+            4
+          ],
+          [
+            7,
+            7
+          ],
+          [
+            7,
+            3
+          ],
+          [
+            7,
+            6
+          ],
+          [
+            7,
+            5
+          ],
+          [
+            7,
+            8
+          ],
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      "episode_limit": 100,
+      "evaluation_interval": 50,
+      "force_coop": false,
+      "framework": "torch",
+      "global_state_flag": false,
+      "local_dir": "",
+      "local_mode": false,
+      "mask_flag": false,
+      "model_arch_args": {
+        "core_arch": "mlp",
+        "encode_layer": "128-256",
+        "fc_layer": 2,
+        "hidden_state_size": 256,
+        "out_dim_fc_0": 128,
+        "out_dim_fc_1": 64
+      },
+      "num_agents": 3,
+      "num_cpus_per_worker": 1,
+      "num_gpus": 0,
+      "num_gpus_per_worker": 0,
+      "num_workers": 5,
+      "opp_action_in_cc": false,
+      "policy_mapping_info": {
+        "custom": {
+          "all_agents_one_policy": true,
+          "description": "MAPF cooperative agents",
+          "one_agent_one_policy": false,
+          "team_prefix": [
+            "agent_"
+          ]
+        }
+      },
+      "restore_path": {
+        "model_path": "",
+        "params_path": ""
+      },
+      "seed": 321,
+      "share_policy": "all",
+      "space_act": "Discrete(5)",
+      "space_obs": "Dict(obs:Box([ 0.  0.  0.  0.  0.  0.  0. -1. -1. -1. -1. -1. -1. -1. -1. -1. -1. -1.\n -1. -1. -1. -1.  0.  0.  0.  0.  0.  0.  0.  0.], [15. 15. 15. 15. 10. 15. 15.  1.  1.  1.  1. 10.  1.  1.  1.  1. 10.  1.\n  1.  1.  1. 10.  1.  1.  1.  1.  1.  1.  1.  1.], (30,), float32))",
+      "stop_iters": 9999999,
+      "stop_reward": 100,
+      "stop_timesteps": 9999999
+    }
+  },
+  "multiagent": {
+    "policies": "{'shared_policy'}",
+    "policy_mapping_fn": "<function run_cc.<locals>.<lambda> at 0x0000024F1AFBAE50>"
+  },
+  "num_gpus": 0,
+  "num_gpus_per_worker": 0,
+  "num_sgd_iter": 10,
+  "num_workers": 5,
+  "seed": 321,
+  "sgd_minibatch_size": 12800,
+  "simple_optimizer": false,
+  "train_batch_size": 12800,
+  "use_gae": true,
+  "vf_clip_param": 10.0,
+  "vf_loss_coeff": 1.0
+}

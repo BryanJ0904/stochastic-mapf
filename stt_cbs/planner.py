@@ -16,12 +16,12 @@ from copy import deepcopy
 # https://github.com/GavinPHR/Space-Time-AStar
 from stt_cbs.stastar.planner import Planner as STPlanner
 from stt_mapf.grid import Grid
+import time
 
 from .constraint_tree import CTNode
 from .constraints import Constraints
 from .assigner import *
 class Planner:
-
     def __init__(self, grid: Grid):
         self.robot_radius = grid.robot_radius
         self.st_planner = STPlanner(grid)
@@ -33,10 +33,11 @@ class Planner:
     def plan(self, starts: List[Tuple[int, int]],
                    goals: List[Tuple[int, int]],
                    assign:Callable = by_index,
-                   epsilon:int = 0.1,
-                   max_iter:int = 200,
-                   low_level_max_iter:int = 100,
-                   max_process:int = 10,
+                   epsilon:int = 0.01,
+                   max_iter:int = 100,
+                   low_level_max_iter:int = 1000,
+                   max_process:int = 5,
+                   time_limit:int = 120,
                    debug:bool = False) -> np.ndarray:
 
         self.low_level_max_iter = low_level_max_iter
@@ -60,7 +61,13 @@ class Planner:
 
         manager = mp.Manager()
         iter_ = 0
+        start_time = time.perf_counter()
         while open and iter_ < max_iter:
+            if time.perf_counter() - start_time > time_limit:
+                if debug:
+                    print(f"CBS_MAPF: Time limit ({time_limit}s) reached.")
+                return np.array([])
+
             iter_ += 1
 
             results = manager.list([])
@@ -161,113 +168,6 @@ class Planner:
             return agent_i, agent_j, time_of_conflict_i, time_of_conflict_j
         return None, None, -1, -1
 
-    # def safe_distance(
-    #         self,
-    #         solution: Dict[Agent, np.ndarray],
-    #         agent_i: Agent,
-    #         agent_j: Agent
-    # ) -> int:
-    #     """
-    #     Check probabilistic vertex/edge conflicts between two agents.
-    #
-    #     A conflict is returned only if:
-    #         Pcv >= self.p_conflict_threshold
-    #         or
-    #         Pce >= self.p_conflict_threshold
-    #
-    #     Returns:
-    #         dict:
-    #             {
-    #                 "type": "vertex" or "edge",
-    #                 "time": timestep index,
-    #                 "prob": probability
-    #             }
-    #         or None if no conflict.
-    #     """
-    #
-    #     path_i = solution[agent_i]
-    #     path_j = solution[agent_j]
-    #
-    #     min_len = min(len(path_i), len(path_j))
-    #
-    #     # Need at least 1 timestep for vertex conflict
-    #     for idx in range(min_len):
-    #         point_i = path_i[idx]
-    #         point_j = path_j[idx]
-    #
-    #         # -----------------------------
-    #         # 1. Vertex conflict candidate
-    #         # -----------------------------
-    #         if np.array_equal(path_i[idx], path_j[idx]):
-    #             # Planned same timestep => same nominal arrival time
-    #             t_diff = 0.0
-    #
-    #             # Default approximation:
-    #             # after idx moves, accumulated delay ~ Gamma(shape = n_i , rate = lambda)
-    #             n1 = sum(self.st_planner.grid.n_v.get(tuple(path_i[j]), 1.0) for j in range(idx + 1))
-    #             n2 = sum(self.st_planner.grid.n_v.get(tuple(path_j[j]), 1.0) for j in range(idx + 1))
-    #
-    #             lam = self.st_planner.grid.lambda_v if hasattr(self.st_planner.grid, "lambda_v") else 1.0
-    #
-    #             p_cv = self.compute_p_conflict_cv(
-    #                 t_diff=t_diff,
-    #                 n1=n1,
-    #                 n2=n2,
-    #                 lam=lam
-    #             )
-    #
-    #             if p_cv >= self.p_conflict_threshold:
-    #                 # return {
-    #                 #     "type": "vertex",
-    #                 #     "time": idx,
-    #                 #     "prob": p_cv
-    #                 # }
-    #                 return idx
-    #
-    #         # -----------------------------
-    #         # 2. Edge conflict candidate
-    #         # -----------------------------
-    #         # Need next timestep for edge traversal
-    #         if idx < min_len - 1:
-    #             next_i = path_i[idx + 1]
-    #             next_j = path_j[idx + 1]
-    #
-    #             # Check if edges are potentially conflicting:
-    #             # classic swap conflict: i: a->b and j: b->a
-    #             # You can extend this later for crossing edges in continuous space.
-    #             is_swap = np.array_equal(point_i, next_j) and np.array_equal(point_j, next_i)
-    #
-    #             if is_swap:
-    #                 # Same nominal departure timestep
-    #                 t_diff = 0.0
-    #
-    #                 # Approximation: departure from edge at step idx
-    #                 n1 = idx + 1
-    #                 n2 = idx + 1
-    #
-    #                 lam = self.lambda_e if hasattr(self, "lambda_e") else (
-    #                     self.lambda_v if hasattr(self, "lambda_v") else 1.0
-    #                 )
-    #                 te = self.edge_time if hasattr(self, "edge_time") else 1.0
-    #
-    #                 p_ce = self.compute_p_conflict_ce(
-    #                     t_diff=t_diff,
-    #                     n1=n1,
-    #                     n2=n2,
-    #                     lam=lam,
-    #                     te=te
-    #                 )
-    #
-    #                 if p_ce >= self.p_conflict_threshold:
-    #                     # return {
-    #                     #     "type": "edge",
-    #                     #     "time": idx,
-    #                     #     "prob": p_ce
-    #                     # }
-    #                     return idx
-    #
-    #     return None
-
     def safe_distance(
             self,
             solution: Dict[Agent, np.ndarray],
@@ -360,11 +260,19 @@ class Planner:
                 nv=nv
             )
 
+            p_ce = self.compute_p_conflict_ce(
+                t_diff=abs(t_i - t_j),
+                n1=n1,
+                n2=n2,
+                lam=lam
+            )
+
             # print(path_i, '\n', path_j)
             # print(n1, n2, lam, nv)
             # print(p_cv, idx_i)
+            # print(p_ce, idx_i)
 
-            if p_cv >= self.p_conflict_threshold:
+            if p_cv >= self.p_conflict_threshold or p_ce >= self.p_conflict_threshold:
                 if self.debug:
                     print("ada konflik di", path_i[idx_i], "agen", agent_i, "pada timestep", idx_i, "dan agen", agent_j, 'pada timestep', idx_j)
                 return idx_i, idx_j
@@ -473,7 +381,7 @@ class Planner:
             solution[agent] = padded
         return solution
 
-    def compute_p_conflict_cv(self, t_diff, n1, n2, lam, nv, samples=5000):
+    def compute_p_conflict_cv(self, t_diff, n1, n2, lam, nv, samples=1000):
         """
         Estimate vertex conflict probability Pcv using Monte Carlo.
 
@@ -504,7 +412,7 @@ class Planner:
         collisions = cond_A & cond_B
         return np.mean(collisions)
 
-    def compute_p_conflict_ce(t_diff, n1, n2, lam, te=1, samples=5000):
+    def compute_p_conflict_ce(self, t_diff, n1, n2, lam, te=0, samples=1000):
         """
         Estimate edge conflict probability Pce using Monte Carlo.
 

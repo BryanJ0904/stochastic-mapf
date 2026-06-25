@@ -62,6 +62,7 @@ class TrialResult:
     conflict: bool
     makespan: float
     soc: float
+    compute_time: float
     all_goals_reached: bool
     agent_positions_by_event: List[List[Position]] = field(default_factory=list)
 
@@ -80,6 +81,7 @@ class EvaluationResult:
     success_rate: float
     mean_makespan: float
     mean_soc: float
+    mean_compute_time: float
     std_makespan: float
     std_soc: float
     trials: List[TrialResult] = field(default_factory=list)
@@ -89,23 +91,32 @@ class EvaluationResult:
             f"trials={self.num_trials}  "
             f"success_rate={self.success_rate:.3f}  "
             f"makespan={self.mean_makespan:.3f} ± {self.std_makespan:.3f}  "
-            f"SOC={self.mean_soc:.3f} ± {self.std_soc:.3f}"
+            f"SOC={self.mean_soc:.3f} ± {self.std_soc:.3f} "
+            f"compute time={self.mean_compute_time:.3f} ± {self.mean_compute_time:.3f}"
         )
 
 
 def aggregate_trials(trials: List[TrialResult]) -> EvaluationResult:
     num_trials = len(trials)
     successes = [t for t in trials if t.success]
+    conflicts = [t for t in trials if t.conflict]
     success_rate = len(successes) / num_trials if num_trials else 0.0
 
     if successes:
         makespans = np.array([t.makespan for t in successes], dtype=np.float64)
         socs = np.array([t.soc for t in successes], dtype=np.float64)
+        compute_time = np.array([t.compute_time for t in successes], dtype=np.float64)
         mean_makespan = float(makespans.mean())
         mean_soc = float(socs.mean())
+        mean_compute_time = float(compute_time.mean())
         std_makespan = float(makespans.std(ddof=0))
         std_soc = float(socs.std(ddof=0))
     else:
+        if conflicts:
+            compute_time = np.array([t.compute_time for t in conflicts], dtype=np.float64)
+            mean_compute_time = float(compute_time.mean())
+        else:
+            mean_compute_time = float("inf")
         mean_makespan = float("inf")
         mean_soc = float("inf")
         std_makespan = 0.0
@@ -116,6 +127,7 @@ def aggregate_trials(trials: List[TrialResult]) -> EvaluationResult:
         success_rate=success_rate,
         mean_makespan=mean_makespan,
         mean_soc=mean_soc,
+        mean_compute_time=mean_compute_time,
         std_makespan=std_makespan,
         std_soc=std_soc,
         trials=trials,
@@ -148,6 +160,7 @@ def simulate_once(
     goals: Sequence[Position],
     paths: Plan,
     max_action: int = 100,
+    compute_time: float = 0
 ) -> TrialResult:
     """
     Run one stochastic replay of a joint plan.
@@ -245,12 +258,19 @@ def simulate_once(
                 or y > grid.maxy
                 or (x, y) in static_obstacles
             ):
-                new_pos[i] = old_pos[i]
+                conflict_occurred = True
+                print(
+                    f"Invalid: agent {i} out of bounds"
+                )
 
         conflicts = detect_conflicts(old_pos, new_pos)
         if conflicts:
             conflict_occurred = True
-            print(f"Conflict detected at time {sim_time:.2f} between agents: {conflicts} in position {old_pos}")
+            i, j = conflicts[0]
+            print(
+                f"Conflict detected at time {sim_time:.2f} between agents {i} and {j}: "
+                f"A{i} {old_pos[i]}->{new_pos[i]}, A{j} {old_pos[j]}->{new_pos[j]}"
+            )
 
         agent_positions = new_pos
         for i in range(num_agents):
@@ -274,6 +294,7 @@ def simulate_once(
         conflict=conflict_occurred,
         makespan=makespan,
         soc=soc,
+        compute_time=compute_time,
         all_goals_reached=all_goals_reached,
         agent_positions_by_event=agent_positions_by_event
     )
@@ -285,6 +306,7 @@ def failed_trial() -> TrialResult:
         conflict=False,
         makespan=float("inf"),
         soc=float("inf"),
+        compute_time=float("inf"),
         all_goals_reached=False,
     )
 
@@ -296,7 +318,8 @@ def evaluate_solution(
     goals: Sequence[Position],
     num_trials: int = 1,
     max_action: int = 100,
-    seed: Optional[int] = None,
+    compute_time: float = 0,
+    seed: Optional[int] = None
 ) -> EvaluationResult:
     """
     Monte-Carlo evaluation over ``num_trials`` stochastic delay samples
@@ -321,6 +344,7 @@ def evaluate_solution(
                 goals=goals,
                 paths=paths,
                 max_action=max_action,
+                compute_time=compute_time
             )
         )
 

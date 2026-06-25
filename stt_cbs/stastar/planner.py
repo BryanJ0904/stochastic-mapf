@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 '''
-[REFactored for Stochastic MAPF]
+[MODIFIED by Bryan Jonathan]
 Author: Haoran Peng
 Email: gavinsweden@gmail.com
 '''

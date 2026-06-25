@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+4#!/usr/bin/env python3
 """
 [REFactored for Stochastic MAPF]
 Author: Haoran Peng
@@ -254,42 +254,50 @@ if __name__ == '__main__':
     # ==========================================================
     # TEST: CHECK GRID SHAPE AND CONTENT
     # ==========================================================
-    # Boundary inferred from these points:
-    # min = (0, 0), max = (10, 10)
-    grid = Grid("original.yaml")
+    # Initiate grid
+    grid = Grid("scenario3.yaml")
 
-    print("=" * 60)
-    print("GRID INFORMATION")
-    print("=" * 60)
-    print(f"Grid size       : {grid.grid_size}")
-    print(f"Boundary X      : [{grid.minx}, {grid.maxx}]")
-    print(f"Boundary Y      : [{grid.miny}, {grid.maxy}]")
-    print(f"Grid shape      : {grid.grid.shape}")
-    print(f"Rows x Cols     : {grid.rows} x {grid.cols}")
-    print(f"Static Obstacles: {grid.static_obstacles}")
+    # print("=" * 60)
+    # print("GRID INFORMATION")
+    # print("=" * 60)
+    # print(f"Grid size       : {grid.grid_size}")
+    # print(f"Boundary X      : [{grid.minx}, {grid.maxx}]")
+    # print(f"Boundary Y      : [{grid.miny}, {grid.maxy}]")
+    # print(f"Grid shape      : {grid.grid.shape}")
+    # print(f"Rows x Cols     : {grid.rows} x {grid.cols}")
+    # print(f"Static Obstacles: {grid.static_obstacles}")
+    #
+    # print("\n" + "=" * 60)
+    # print("GRID CELL CENTERS")
+    # print("=" * 60)
+    # print(grid.grid)
+    #
+    # print("\n" + "=" * 60)
+    # print("EXPECTED DELAY MAP")
+    # print("=" * 60)
+    # print(grid.get_expected_delay_map())
+    #
+    # print("\n" + "=" * 60)
+    # print("VARIANCE DELAY MAP")
+    # print("=" * 60)
+    # print(grid.get_variance_delay_map())
+    #
+    # print("\n" + "=" * 60)
+    # print("SAMPLED DELAY MAP (Gamma)")
+    # print("=" * 60)
+    # print(grid.sample_delay_map())
+
+    # print("\n" + "=" * 60)
+    # print("SINGLE VERTEX DELAY SAMPLE")
+    # print("=" * 60)
+    # print(f"Delay at {np.array([0, 0])}: {grid.sample_vertex_delay(np.array([0, 0])):.4f}")
+    # print("Sample vertex delays: ", grid.sample_vertex_delays(0.1, 1.0))
 
     print("\n" + "=" * 60)
-    print("GRID CELL CENTERS")
+    print(f"MAPF Evaluator ({grid.interface.scenario_name})")
     print("=" * 60)
-    print(grid.grid)
-
-    print("\n" + "=" * 60)
-    print("EXPECTED DELAY MAP")
-    print("=" * 60)
-    print(grid.get_expected_delay_map())
-
-    print("\n" + "=" * 60)
-    print("SAMPLED DELAY MAP (Gamma)")
-    print("=" * 60)
-    print(grid.sample_delay_map())
-
-    print("\n" + "=" * 60)
-    print("SINGLE VERTEX DELAY SAMPLE")
-    print("=" * 60)
-    print(f"Delay at {np.array([0, 0])}: {grid.sample_vertex_delay(np.array([0, 0])):.4f}")
-    print("Sample vertex delays: ", grid.sample_vertex_delays(0.1, 1.0))
-
     vis = grid.interface
+    vis.start(grid=grid, interface=False, eval_trials=25)
+
     # vis.plan_with_stt_cbs(grid)
-    vis.plan_with_mappo_model()
-    vis.animate()
+    # print(vis.evaluate_paths(grid, source="stt_cbs"))

@@ -1,0 +1,16 @@
+env: mapf
+
+env_args:
+  grid_size: 1
+  robot_radius: 1
+  static_obstacles:
+    # Boundary
+    - [0, 0]
+    - [31, 31]
+
+  n_v: 1.0
+  lambda_v: 5.0
+
+mask_flag: False
+global_state_flag: False
+opp_action_in_cc: False

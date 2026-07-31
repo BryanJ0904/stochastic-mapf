@@ -118,6 +118,65 @@ def guidedPolicy(node):
 
     return np.mean(rewards)
 
+# def guidedPolicy(state):
+#     NUM_SIMULATIONS = 3
+#     rewards = []
+#
+#     if np.array_equal(state.agent_position, state.agent_goal):
+#         return None
+#
+#     for _ in range(NUM_SIMULATIONS):
+#         sim_state = state
+#         total_reward = 0.0
+#         discount = 1.0
+#         gamma = 0.98
+#         max_depth = 5
+#         depth = 0
+#
+#         #start = time.perf_counter()
+#         while depth < max_depth and not sim_state.conflict:
+#             actions = sim_state.getPossibleActions()
+#
+#             if not actions:
+#                 break
+#
+#             try:
+#                 best_actions = selectBestAction(sim_state, actions)
+#                 # print(best_actions)
+#             except IndexError:
+#                 raise Exception(
+#                     "Non-terminal state has no possible actions: "
+#                     + str(sim_state)
+#                 )
+#
+#             action = np.random.choice(best_actions)
+#             next_state = sim_state.takeAction(action)
+#             # random.shuffle(best_actions)
+#             # for a in best_actions:
+#             #     ns = sim_state.takeAction(a)
+#             #     if not ns.conflict:
+#             #         next_state = ns
+#             #         break
+#             #
+#             # if next_state is None:
+#             #     next_state = sim_state.takeAction(random.choice(actions))
+#
+#             reward = next_state.getReward()
+#             total_reward += discount * reward
+#             discount *= gamma
+#
+#             sim_state = next_state
+#             depth += 1
+#
+#         #end = time.perf_counter()
+#         #print(f"Simulation time: {end - start:.6f} seconds")
+#         # if not sim_state.conflict:
+#         #     total_reward += discount * sim_state.getValueEstimate()
+#
+#         rewards.append(total_reward)
+#
+#     return np.mean(rewards)
+
 def _to_hashable(x):
     """Recursively convert numpy arrays / lists / dicts into hashable tuples."""
     if isinstance(x, np.ndarray):
@@ -252,7 +311,11 @@ class mcgs():
 
     def executeRound(self):
         node, path = self.selectNode(self.root)
+
+        # reward = self.rollout(node.state_with_mean_delay() if hasattr(node, "state_with_mean_delay") else node.state)
         reward = self.rollout(node)
+
+        # print(f"Player {node.state.player} state: {node.state.agent_position} {node.state.agent_goal}: Reward: {reward}\n State: {node.state}\n")
 
         if reward is None:
             self.backpropogate(path, 10.0)
@@ -288,7 +351,9 @@ class mcgs():
                 visited_keys.add(child_key)
                 depth += 1
             else:
+                # start = time.perf_counter()
                 expanded = self.expand(node, depth)
+                # end = time.perf_counter()
                 path.append(expanded)
                 return expanded, path
 
@@ -306,29 +371,26 @@ class mcgs():
                     # Merge: reuse the existing graph node instead of
                     # creating a new one. Average the delay in.
                     # existing.merge_delay(child_state.remaining_delay)
+                    # print(f"MERGED: state {child_state.agent_position} already exists with {existing.numVisits} visits")
                     existing.parents.add(node)
                     node.children[action] = existing
                     newNode = existing
+                    # print(f"Merged node {newNode.state} at depth {depth}")
                 else:
                     newNode = GraphNode(child_state)
                     newNode.parents.add(node)
                     node.children[action] = newNode
                     self.graph[key] = newNode
+                    # print(f"Expanded node {newNode.state} at depth {depth}")
 
                 self.max_depth = max(self.max_depth, depth + 1)
-
                 if len(actions) == len(node.children):
                     node.isFullyExpanded = True
-
                 return newNode
 
         raise Exception("Should never reach here")
 
     def backpropogate(self, path, reward):
-        """
-        Backprop along the explicit path taken this iteration, not via
-        parent pointers (a node may have several parents in the graph).
-        """
         for node in path:
             node.numVisits += 1
             node.totalReward += reward
@@ -341,14 +403,10 @@ class mcgs():
         riskFactor = 1.0 - 0.5 * conflictRate
         for child in node.children.values():
             if child.numVisits == 0:
-                # unvisited-but-existing edge (possible right after a merge
-                # introduces a previously-explored node as a new child) —
-                # prioritize it so it gets sampled before UCT divides by zero.
                 bestNodes = [child]
                 bestValue = float("inf")
                 continue
-            # explorationValue = explorationConstant * (1.0 / (np.sqrt((self.max_depth - depth) + 1)))
-            explorationValue = explorationConstant * (depth / denom) ** (2 + np.log2(denom))
+            explorationValue = explorationConstant * ((depth+1) / (denom+1)) ** (2 + np.log2(denom+1))
             nodeValue = child.totalReward / child.numVisits + explorationValue * riskFactor * math.sqrt(math.log(max(node.numVisits, 1)) / child.numVisits)
             if nodeValue > bestValue:
                 bestValue = nodeValue
@@ -363,6 +421,29 @@ class mcgs():
         for action, node in root.children.items():
             if node is bestChild:
                 return action
+
+    # def getBestPath(self, root):
+    #     path_actions = []
+    #     node = root
+    #     visited = {id(node)}
+    #
+    #     while node.children:
+    #         # Pick child with highest total reward accumulated
+    #         best_child = max(
+    #             node.children.values(),
+    #             key=lambda c: c.totalReward if c.numVisits > 0 else float('-inf'),
+    #             default=None
+    #         )
+    #
+    #         if best_child is None or id(best_child) in visited:
+    #             break
+    #
+    #         action = self.getAction(node, best_child)
+    #         path_actions.append(action)
+    #         node = best_child
+    #         visited.add(id(node))
+    #
+    #     return path_actions
 
     def getBestPath(self, path):
         """Convert a path of GraphNodes to a sequence of actions."""
@@ -379,6 +460,24 @@ class mcgs():
                     break
 
         return actions
+
+    # def getBestPath(self, root):
+    #     path_actions = []
+    #     node = root
+    #     visited = {id(node)}
+    #
+    #     while node.children:
+    #         best_child = self.getBestChild(node, 0, 0)
+    #         # print(f"{best_child.state}, Reward: {best_child.totalReward / best_child.numVisits if best_child.numVisits else 0.0}")
+    #         if best_child is None or id(best_child) in visited:
+    #             # cycle or dead end in the merged graph: stop extracting
+    #             break
+    #         action = self.getAction(node, best_child)
+    #         path_actions.append(action)
+    #         node = best_child
+    #         visited.add(id(node))
+    #     return path_actions
+
 
     def printAllNodes(self, max_nodes=200):
         """

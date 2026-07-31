@@ -37,7 +37,7 @@ class Planner:
                    max_iter:int = 100,
                    low_level_max_iter:int = 1000,
                    max_process:int = 5,
-                   time_limit:int = 120,
+                   time_limit:int = 30,
                    debug:bool = False) -> np.ndarray:
 
         self.low_level_max_iter = low_level_max_iter

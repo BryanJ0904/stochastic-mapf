@@ -43,6 +43,7 @@ class Interface:
         self.stt_cbs_paths = None
         self.mappo_paths = None
         self.dec_mcts_paths = None
+        self.dec_mcgs_paths = None
         self.paths: List[np.ndarray] = []
         self.paths_by_event: List[np.ndarray] = []
         self.method_compute_time: float = 0
@@ -113,13 +114,15 @@ class Interface:
     _PATH_SOURCES = {
         "stt_cbs": "stt_cbs_paths",
         "mappo": "mappo_paths",
-        "dec_mcts": "dec_mcts_paths",
+        # "dec_mcts": "dec_mcts_paths",
+        "dec_mcgs": "dec_mcgs_paths",
     }
 
     _PLANNER_MENU = [
         ("stt_cbs", "STT-CBS", "plan_with_stt_cbs", True),
         ("mappo", "MAPPO", "plan_with_mappo_model", False),
-        ("dec_mcts", "Dec-MCGS", "plan_with_dec_mcgs", True),
+        # ("dec_mcts", "Dec-MCTS", "plan_with_dec_mcts", True),
+        ("dec_mcgs", "Dec-MCGS", "plan_with_dec_mcgs", True),
     ]
 
     def get_paths(self, source: str) -> Optional[List[np.ndarray]]:
@@ -387,6 +390,7 @@ class Interface:
         paths = planner.plan(self.starts, self.goals, epsilon=0.01, debug=False)
 
         end_time = time.perf_counter()
+
         print(f"Planning end after {end_time - start_time:.3f} seconds.")
 
         self.stt_cbs_paths = self.normalize_paths(paths)
@@ -400,14 +404,18 @@ class Interface:
         # register new env
         ENV_REGISTRY["mapf"] = RLlibMAPF
         # initialize env
-        env = marl.make_env(
-            environment_name="mapf-open",
-            map_name="open"
-        )
         # env = marl.make_env(
-        #     environment_name="mapf-maze",
-        #     map_name="maze"
+        #     environment_name="mapf-open",
+        #     map_name="open"
         # )
+        # env = marl.make_env(
+        #     environment_name="mapf-warehouse",
+        #     map_name="warehouse"
+        # )
+        env = marl.make_env(
+            environment_name="mapf-maze",
+            map_name="maze"
+        )
         # pick mappo algorithms
         # customize model
         mappo = marl.algos.mappo(hyperparam_source="mapf")
@@ -419,18 +427,18 @@ class Interface:
         paths = Evaluate.render_paths(
             env,
             model,
+            # restore_path={
+            #     "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_open\MAPPOTrainer_mapf_open_7b303_00000_0_2026-06-17_13-55-10\params.json",
+            #     "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_open\MAPPOTrainer_mapf_open_7b303_00000_0_2026-06-17_13-55-10\checkpoint_000200\checkpoint-200"
+            # },
+            # restore_path={
+            #     "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_warehouse\MAPPOTrainer_mapf_warehouse_b60ab_00000_0_2026-06-16_16-21-10\params.json",
+            #     "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_warehouse\MAPPOTrainer_mapf_warehouse_b60ab_00000_0_2026-06-16_16-21-10\checkpoint_000160\checkpoint-160"
+            # },
             restore_path={
-                "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_open\MAPPOTrainer_mapf_open_7b303_00000_0_2026-06-17_13-55-10\params.json",
-                "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_open\MAPPOTrainer_mapf_open_7b303_00000_0_2026-06-17_13-55-10\checkpoint_000200\checkpoint-200"
+                "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_maze\MAPPOTrainer_mapf_maze_cf0ad_00000_0_2026-06-17_06-19-23\params.json",
+                "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_maze\MAPPOTrainer_mapf_maze_cf0ad_00000_0_2026-06-17_06-19-23\checkpoint_000200\checkpoint-200"
             },
-            # restore_path={
-            #     "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_warehouse\MAPPOTrainer_mapf_warehouse_22066_00000_0_2026-06-16_00-53-36\params.json",
-            #     "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_warehouse\MAPPOTrainer_mapf_warehouse_22066_00000_0_2026-06-16_00-53-36\checkpoint_000160\checkpoint-160"
-            # },
-            # restore_path={
-            #     "params_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_maze\MAPPOTrainer_mapf_maze_cf0ad_00000_0_2026-06-17_06-19-23\params.json",
-            #     "model_path": r"C:\Users\Lenovo\Documents\PyCharm\mapf\marllib\mapf\exp_results\mappo_mlp_maze\MAPPOTrainer_mapf_maze_cf0ad_00000_0_2026-06-17_06-19-23\checkpoint_000200\checkpoint-200"
-            # },
             starts=self.starts,
             goals=self.goals,
             local_mode=True,
@@ -438,6 +446,7 @@ class Interface:
         )
 
         end_time = time.perf_counter()
+
         print(f"Planning end after {end_time - start_time:.3f} seconds.")
 
         self.mappo_paths = self.normalize_paths(paths)
@@ -447,14 +456,14 @@ class Interface:
     def _mcgs_search_agent(agent_id, state, iterationLimit):
         from mcgs.mcgs import mcgs
 
-        """Helper function for parallel MCTS search"""
+        """Helper function for parallel MCGS search"""
         start = time.perf_counter()
         action_path = mcgs(iterationLimit=iterationLimit).search(state)
         end = time.perf_counter()
         return agent_id, action_path, end - start
 
     def plan_with_dec_mcgs(self, grid):
-        from mcts.mapf import MAPFState, DecMAPFState
+        from mcgs.mapf import MAPFState, DecMAPFState
         from concurrent.futures import ProcessPoolExecutor
         import os
 
@@ -493,61 +502,68 @@ class Interface:
         path_list = [paths[i] for i in range(total_agents)]
         paths_array = np.array(path_list, dtype=object)
         end_time = time.perf_counter()
+
+        print(f"Planning end after {end_time - start_time:.3f} seconds.")
+        self.dec_mcgs_paths = self.normalize_paths(path_list)
+        self.method_compute_time = end_time - start_time
+        return paths_array
+
+    @staticmethod
+    def _mcts_search_agent(agent_id, state, iterationLimit):
+        from mcts.mcts import mcts
+
+        """Helper function for parallel MCTS search"""
+        start = time.perf_counter()
+        action_path = mcts(iterationLimit=iterationLimit).search(state)
+        end = time.perf_counter()
+        return agent_id, action_path, end - start
+
+    def plan_with_dec_mcts(self, grid):
+        from mcts.mapf import MAPFState, DecMAPFState
+        from concurrent.futures import ProcessPoolExecutor
+        import os
+
+        start_time = time.perf_counter()
+        print("Start planning...")
+
+        grid.interface.starts = self.starts
+        grid.interface.goals = self.goals
+        total_agents = len(grid.interface.starts)
+
+        global_state = MAPFState(grid=grid)
+        agent_states = {}
+        for curr_agent in range(total_agents):
+            agent_states[curr_agent] = DecMAPFState(global_state=global_state, player=curr_agent)
+
+        paths = {agent_id: [tuple(state.agent_position)] for agent_id, state in agent_states.items()}
+
+        with ProcessPoolExecutor(max_workers=min(total_agents, os.cpu_count() - 1)) as executor:
+            futures = [
+                executor.submit(self._mcts_search_agent, agent_id, agent_states[agent_id], 1000)
+                for agent_id in range(total_agents)
+            ]
+
+            for future in futures:
+                agent_id, action_path, elapsed_time = future.result()
+                # print(f"Agent {agent_id} finished in {elapsed_time:.3f} seconds.")
+
+                pos = list(agent_states[agent_id].agent_position)
+                paths[agent_id].append(tuple(pos))
+
+                for action in action_path:
+                    pos[0] += action.x
+                    pos[1] += action.y
+                    paths[agent_id].append(tuple(pos))
+
+        path_list = [paths[i] for i in range(total_agents)]
+        paths_array = np.array(path_list, dtype=object)
+        end_time = time.perf_counter()
+
         print(f"Planning end after {end_time - start_time:.3f} seconds.")
 
         self.dec_mcts_paths = self.normalize_paths(path_list)
         self.method_compute_time = end_time - start_time
         return paths_array
-
-    # def plan_with_dec_mcts(self, grid):
-    #     from mcts.mapf import MAPFState, DecMAPFState
-    #     from multiprocessing import Pool
-    #     # from mcts.mcts import mcts
-    #     from mcgs.mcgs import mcgs as mcts
-    #
-    #     start_time = time.perf_counter()
-    #     print("Start planning...")
-    #
-    #     grid.interface.starts = self.starts
-    #     grid.interface.goals = self.goals
-    #     total_agents = len(grid.interface.starts)
-    #     agent_paths = [
-    #         [tuple(start)]
-    #         for start in grid.interface.starts
-    #     ]
-    #
-    #     global_state = MAPFState(grid=grid)
-    #     agent_states = {}
-    #     for curr_agent in range(total_agents):
-    #         agent_states[curr_agent] = DecMAPFState(global_state=global_state, player=curr_agent)
-    #
-    #     paths = {agent_id: [tuple(state.agent_position)] for agent_id, state in agent_states.items()}
-    #
-    #     for agent_id in range(total_agents):
-    #         state = agent_states[agent_id]
-    #         pos = list(state.agent_position)
-    #         paths[agent_id].append(tuple(pos))
-    #
-    #         start = time.perf_counter()
-    #         action_path = mcts(iterationLimit=1000).search(state)
-    #         end = time.perf_counter()
-    #         print(f"Finished in {end - start:.3f} seconds.")
-    #         # print(action_path)
-    #
-    #         for action in action_path:
-    #             pos[0] += action.x
-    #             pos[1] += action.y
-    #             paths[agent_id].append(tuple(pos))
-    #
-    #     path_list = [paths[i] for i in range(total_agents)]
-    #     paths_array = np.array(path_list, dtype=object)
-    #     end_time = time.perf_counter()
-    #     print(f"Planning end after {end_time - start_time:.3f} seconds.")
-    #
-    #     self.dec_mcts_paths = self.normalize_paths(path_list)
-    #     self.method_compute_time = end_time - start_time
-    #     return paths_array
-
 
     def plan_with_source(self, grid, source: str) -> bool:
         """Plan using current starts/goals; store result under ``source``."""
@@ -959,7 +975,7 @@ class Interface:
 
             self.total_agents = int(input("Input number of agents: "))
 
-            idx = int(input("Select method (0: STT-CBS, 1: MAPPO, 2: Dec-MCTS): "))
+            idx = int(input("Select method (0: STT-CBS, 1: MAPPO, 2: Dec-MCTS, 3: Dec-MCGS): "))
             active_source = self._PLANNER_MENU[idx][0]
             start_evaluation()
 

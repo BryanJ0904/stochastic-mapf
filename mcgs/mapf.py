@@ -289,7 +289,15 @@ class DecMAPFState:
         new_state.target_position = self.target_position
         new_state.reached_goal = self.reached_goal
         new_state.conflict = self.conflict
-        new_state.agent_position_before_action = new_state.agent_position.copy()
+        new_state.obs_agents = {
+            agent_id: {
+                "position": obs["position"].copy(),
+                "target_position": obs["target_position"].copy(),
+                "goal": obs["goal"],
+                "remaining_delay": obs["remaining_delay"],
+            }
+            for agent_id, obs in self.obs_agents.items()
+        }
 
         # ---- ASSIGN TARGET FOR THIS AGENT ----
         if new_state.remaining_delay <= 0:
@@ -329,6 +337,8 @@ class DecMAPFState:
                         )
                         obs["target_position"] = target
                         obs["remaining_delay"] = new_state.env.sample_vertex_delay(current)
+                        # print(f"Agent {agent_id} picks action {picked_action} with delay {obs['remaining_delay']}")
+
             # ---- ADVANCE TIME ----
             delay_entries = [
                 ("player", new_state.remaining_delay)
@@ -369,32 +379,27 @@ class DecMAPFState:
             elif mover is not None:
                 obs = new_state.obs_agents[mover]
                 obs_target = obs["target_position"]
+                # print(f"Agent {mover} moves from {obs['position']} to {obs_target} with delay {obs['remaining_delay']}")
                 if np.array_equal(obs_target, new_state.agent_position):
                     new_state.conflict = True
                 else:
-                    collision = False
                     for other_id, other_obs in new_state.obs_agents.items():
                         if other_id == mover:
                             continue
                         if np.array_equal(obs_target, other_obs["position"]):
                             collision = True
                             break
-                    if collision:
-                        new_state.conflict = True
-                    else:
-                        obs["position"] = obs_target.copy()
-                obs["position"] = obs["target_position"]
-            if new_state.obs_agents:
-                new_state.obs_agents = {
-                    agent_id: {
-                        "position": obs["position"].copy(),
-                        "target_position": obs["target_position"].copy(),
-                        "goal": obs["goal"].copy(),
-                        "remaining_delay": new_state.env.sample_vertex_delay(obs["position"]),
-                    }
-                    for agent_id, obs in new_state.obs_agents.items()
-                }
-
+                    obs["position"] = obs_target.copy()
+            # if new_state.obs_agents:
+            #     new_state.obs_agents = {
+            #         agent_id: {
+            #             "position": obs["position"].copy(),
+            #             "target_position": obs["target_position"].copy(),
+            #             "goal": obs["goal"].copy(),
+            #             "remaining_delay": obs["remaining_delay"],
+            #         }
+            #         for agent_id, obs in new_state.obs_agents.items()
+            #     }
             # ---- CHECK IF PLAYER IS READY ----
             # Exit loop when player's delay is 0
             if new_state.remaining_delay <= 0:
@@ -427,6 +432,7 @@ class DecMAPFState:
     # REWARD FUNCTION
     # ============================================================
     def getValueEstimate(self):
+
         """
         Get value estimate for current agent position.
         """

@@ -23,7 +23,7 @@ Variance:
     Var[delay] = n_v / (lambda_v^2)
 """
 
-from typing import Tuple, List, Dict, Set, Optional, Union
+from typing import Tuple, Optional, Union
 from visualization.interface import Interface
 import numpy as np
 
@@ -255,7 +255,9 @@ if __name__ == '__main__':
     # TEST: CHECK GRID SHAPE AND CONTENT
     # ==========================================================
     # Initiate grid
-    grid = Grid("scenario3.yaml")
+
+    grid = Grid("scenario1.yaml")
+
 
     # print("=" * 60)
     # print("GRID INFORMATION")
@@ -297,7 +299,7 @@ if __name__ == '__main__':
     print(f"MAPF Evaluator ({grid.interface.scenario_name})")
     print("=" * 60)
     vis = grid.interface
-    vis.start(grid=grid, interface=False, eval_trials=25)
+    vis.start(grid=grid, interface=False, eval_trials=100)
 
     # vis.plan_with_stt_cbs(grid)
     # print(vis.evaluate_paths(grid, source="stt_cbs"))
